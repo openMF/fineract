@@ -1,4 +1,4 @@
-    /**
+/**
  * Licensed to the Apache Software Foundation (ASF) under one
  * or more contributor license agreements. See the NOTICE file
  * distributed with this work for additional information
@@ -119,6 +119,7 @@ buildscript {
 }
 
 plugins {
+    id 'me.qoomon.git-versioning' version '6.4.4'
     id 'com.adarshr.test-logger' version '4.0.0'
     id 'com.diffplug.spotless' version '8.10.2' apply false
     id 'org.nosphere.apache.rat' version '0.11.0' apply false
@@ -151,23 +152,22 @@ gradle clean bootRun'''
 
 version = '0.0.0-SNAPSHOT'
 
-// Replaces me.qoomon's git-versioning plugin, which spawns git processes at configuration time and so cannot work with
-// the configuration cache. Same rules: release/maintenance branches and x.y.z tags on HEAD get the nearest tag's
-// version, anything else gets the next minor as a SNAPSHOT.
-def gitVersion = providers.of(org.apache.fineract.gradle.GitVersionValueSource) {
-    parameters {
-        projectDirectory = layout.projectDirectory
-        describeTagPattern = '.*(\\d+\\.\\d+\\.\\d+).*'
-        releaseBranchPatterns = [
-            'release\\/\\d+\\.\\d+\\.\\d+',
-            'maintenance\\/\\d+\\.\\d+'
-        ]
-        releaseTagPattern = '(\\d+\\.\\d+\\.\\d+)'
-    }
-}.orNull
-if (gitVersion != null) {
-    allprojects {
-        version = gitVersion
+if (project.hasProperty('fineract.release.version')) {
+    gitVersioning.apply {
+        refs {
+            considerTagsOnBranches = true
+
+            tag("(?<version>.*)") {
+                version = "0.0.${project.getProperty('fineract.release.version')}-\${commit.short}"
+            }
+
+            branch(".+") {
+                version = "0.0.${project.getProperty('fineract.release.version')}-\${commit.short}"
+            }
+        }
+        rev {
+            version = "0.0.${project.getProperty('fineract.release.version')}-\${commit.short}"
+        }
     }
 }
 logger.lifecycle("project version: ${version}")
@@ -388,7 +388,8 @@ allprojects  {
             "**/generated/**/*MapperImpl.java",
             '**/META-INF/fineract-test.config',
             // Apache-specific GitHub metadata settings file
-            '/.asf.yaml'
+            '/.asf.yaml',
+            '**/*.sh'
         ]
     }
 }
@@ -958,9 +959,13 @@ configure(project.fineractPublishProjects) {
     publishing {
         publications {
             mavenJava(MavenPublication) {
-                groupId = 'org.apache.fineract'
-                artifactId = project.name
-                version = "${project.version}-SNAPSHOT"
+                groupId 'org.apache.fineract'
+                artifactId project.name
+                if (project.hasProperty('fineract.release.version')) {
+                    version "${project.version}"
+                } else {
+                    version "${project.version}-SNAPSHOT"
+                }
 
                 from components.java
 
@@ -993,12 +998,12 @@ configure(project.fineractPublishProjects) {
         }
 
         repositories {
-            def releaseUrl = 'https://repository.apache.org/content/repositories/releases'
-            def stagingUrl = 'https://repository.apache.org/content/repositories/snapshots'
+            def releaseUrl = 'https://mifos.jfrog.io/artifactory/libs-release-local'
+            def stagingUrl = 'https://mifos.jfrog.io/artifactory/libs-snapshot-local'
 
             maven {
-                name = 'apache'
-                url = hasProperty('fineract.release.version') ? releaseUrl : stagingUrl
+                name 'mifos'
+                url = project.hasProperty('fineract.release.version') ? releaseUrl : stagingUrl
                 credentials {
                     username = "${findProperty('fineract.config.username')}"
                     password = "${findProperty('fineract.config.password')}"
